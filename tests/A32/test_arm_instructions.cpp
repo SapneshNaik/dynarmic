@@ -449,6 +449,29 @@ struct ExceptionTestEnv final : public ArmTestEnv {
 
 }  // namespace
 
+TEST_CASE("arm: Step unallocated unconditional instructions", "[arm][A32]") {
+    // Condition 0b1111 does not select the conditional encoding of the other bits.
+    for (const u32 instruction : {
+             0xf0000000,  // and
+             0xf0000090,  // mul
+             0xf8900001,  // ldm
+             0xff000000,  // svc
+             0xf7f000f0,  // udf
+         }) {
+        ExceptionTestEnv test_env;
+        A32::Jit jit{GetUserConfig(&test_env)};
+        test_env.code_mem = {instruction, 0xeafffffe};
+        jit.SetCpsr(0x000001d0);  // User-mode
+
+        test_env.ticks_left = 1;
+        jit.Step();
+
+        INFO("instruction " << std::hex << instruction);
+        REQUIRE(test_env.exceptions == std::vector{A32::Exception::UndefinedInstruction});
+        REQUIRE(jit.Regs()[0] == 0);
+    }
+}
+
 TEST_CASE("arm: Preload and memory hints", "[arm][A32]") {
     for (const bool hook : {false, true}) {
         for (const auto& [instruction, exception] : std::vector<std::pair<u32, std::optional<A32::Exception>>>{
