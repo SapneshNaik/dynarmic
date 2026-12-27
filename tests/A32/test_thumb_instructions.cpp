@@ -271,3 +271,33 @@ TEST_CASE("thumb: Step with ITSTATE condition 0b1111", "[thumb]") {
     REQUIRE(jit.Regs()[15] == 2);
     REQUIRE(jit.Cpsr() == 0x000001f0);
 }
+
+TEST_CASE("thumb: Step unallocated instructions of CP10 and CP11", "[thumb]") {
+    struct ExceptionTestEnv final : public ThumbTestEnv {
+        std::vector<Dynarmic::A32::Exception> exceptions;
+
+        void ExceptionRaised(u32 /*pc*/, Dynarmic::A32::Exception exception) override {
+            exceptions.push_back(exception);
+        }
+    };
+
+    for (const u32 instruction : {
+             0xee41db13,  // mcr p11
+             0xee675a10,  // mcr p10
+             0xeef13bd6,  // mrc p11
+         }) {
+        ExceptionTestEnv test_env;
+        Dynarmic::A32::Jit jit{GetUserConfig(&test_env)};
+        test_env.code_mem = {static_cast<u16>(instruction >> 16), static_cast<u16>(instruction), 0xe7fe, 0xe7fe};
+
+        jit.Regs()[3] = 3;
+        jit.SetCpsr(0x000001f0);  // Thumb, User-mode
+
+        test_env.ticks_left = 1;
+        jit.Step();
+
+        INFO("instruction " << std::hex << instruction);
+        REQUIRE(test_env.exceptions == std::vector{Dynarmic::A32::Exception::UndefinedInstruction});
+        REQUIRE(jit.Regs()[3] == 3);
+    }
+}
